@@ -1434,6 +1434,7 @@ th.sortable.active-sort i {
     .main-content {
         opacity: 1;
     }
+}
 
     .editable-cell:hover .edit-pencil {
         color: var(--primary-hover);
@@ -2953,6 +2954,12 @@ th.sortable.active-sort i {
     transform: scale(1.05);
 }
 
+.btn-icon-action.btn-edit-sold:hover {
+    background: rgba(56, 189, 248, 0.2);
+    color: #38bdf8;
+    border-color: #38bdf8;
+}
+
 .btn-icon-action.btn-restore:hover {
     background: rgba(99, 102, 241, 0.2);
     color: var(--primary-hover);
@@ -2963,6 +2970,116 @@ th.sortable.active-sort i {
     background: rgba(239, 68, 68, 0.2);
     color: var(--danger);
     border-color: var(--danger);
+}
+
+/* Sold History Inline Editable Fields */
+.sold-inline-editable {
+    cursor: pointer;
+    border-radius: 6px;
+    padding: 1px 4px;
+    transition: background 0.15s ease, color 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.sold-inline-editable:hover {
+    background: rgba(99, 102, 241, 0.14);
+    color: var(--text-main);
+}
+
+.sold-inline-editable .edit-pencil {
+    font-size: 0.62rem;
+    margin-left: 0.15rem;
+    opacity: 0;
+    color: var(--primary-hover);
+    transition: opacity 0.15s ease;
+}
+
+.sold-table tbody tr:hover .sold-inline-editable .edit-pencil {
+    opacity: 0.75;
+}
+
+.sold-inline-editable:hover .edit-pencil {
+    opacity: 1;
+}
+
+.sold-inline-editable.editing {
+    cursor: default;
+    background: rgba(99, 102, 241, 0.08);
+    padding: 2px;
+}
+
+.sold-inline-editable .inline-edit-input {
+    width: 76px;
+    padding: 0.2rem 0.4rem;
+    font-size: 0.8rem;
+}
+
+.sold-inline-editable .inline-edit-btn {
+    width: 22px;
+    height: 22px;
+    font-size: 0.65rem;
+}
+
+.sold-price-group {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+}
+
+.badge-days.sold-inline-editable {
+    padding: 0.15rem 0.55rem;
+}
+
+.sold-edit-stock-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.65rem 0.9rem;
+    border-radius: 10px;
+    background: rgba(99, 102, 241, 0.08);
+    border: 1px solid rgba(99, 102, 241, 0.22);
+    color: var(--text-main);
+}
+
+.sold-edit-preview {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.65rem;
+    padding: 0.75rem 0.85rem;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid var(--border-color);
+}
+
+.sold-preview-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    text-align: center;
+}
+
+.sold-preview-label {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.sold-preview-value {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--text-main);
+}
+
+@media (max-width: 560px) {
+    .sold-edit-preview {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 /* Empty State */
@@ -2990,6 +3107,19 @@ th.sortable.active-sort i {
     max-width: 480px;
     margin: 0 auto;
     line-height: 1.5;
+}
+
+/* Date input styling */
+input[type="date"] {
+    color-scheme: dark;
+}
+input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.8);
+    cursor: pointer;
+    transition: filter 0.2s ease;
+}
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+    filter: invert(1);
 }
 
 

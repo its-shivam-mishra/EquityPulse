@@ -21,6 +21,7 @@ from app.services import (
     send_portfolio_email,
     update_stock_details,
     get_sold_stocks_list,
+    update_sold_stock,
     delete_sold_stock_permanently,
     restore_sold_stock
 )
@@ -97,6 +98,7 @@ class StockTransaction(BaseModel):
     quantity: float = Field(..., gt=0, description="Quantity of shares purchased")
     tag: Optional[str] = Field(None, description="Optional tag (e.g. Tech, Core)")
     mode: str = Field("add", description="Transaction mode: 'add' creates a new row, 'update' merges into existing")
+    buy_date: Optional[str] = Field(None, description="Buying date in YYYY-MM-DD format (defaults to today)")
 
 class StockDetailsUpdateData(BaseModel):
     company_name: str = Field(..., description="New company name")
@@ -105,6 +107,7 @@ class StockDetailsUpdateData(BaseModel):
     tag: Optional[str] = Field(None, description="New tag")
     row_color: Optional[str] = Field(None, description="Row highlight color (hex, e.g. #4f46e5)")
     doc_id: Optional[str] = Field(None, description="Cosmos DB document ID for lot-based lookup")
+    buy_date: Optional[str] = Field(None, description="Buying date in YYYY-MM-DD format")
 
 class StockUpdateData(BaseModel):
     company_name: str = Field(..., description="New company name")
@@ -115,6 +118,7 @@ class StockUpdateData(BaseModel):
     tag: Optional[str] = Field(None, description="New tag")
     row_color: Optional[str] = Field(None, description="Row highlight color (hex, e.g. #4f46e5)")
     doc_id: Optional[str] = Field(None, description="Cosmos DB document ID for lot-based lookup")
+    buy_date: Optional[str] = Field(None, description="Buying date in YYYY-MM-DD format")
 
 class DailySnapshotData(BaseModel):
     total_invested: float = Field(..., description="Total invested amount")
@@ -125,6 +129,14 @@ class TaxConfigUpdate(BaseModel):
     stcg_rate: float = Field(..., ge=0.0, le=1.0, description="Short-term capital gains tax rate (e.g. 0.20 for 20%)")
     ltcg_rate: float = Field(..., ge=0.0, le=1.0, description="Long-term capital gains tax rate (e.g. 0.12 for 12%)")
     threshold_days: int = Field(365, ge=1, description="Threshold days between STCG and LTCG (e.g. 365)")
+
+class SoldStockUpdateData(BaseModel):
+    buying_price: float = Field(..., gt=0, description="Buying price per share")
+    selling_price: float = Field(..., gt=0, description="Selling price per share")
+    quantity: float = Field(..., gt=0, description="Quantity of shares sold")
+    days_held: Optional[int] = Field(None, ge=0, description="Total holding duration in days")
+    buy_date: Optional[str] = Field(None, description="Buying date in YYYY-MM-DD format")
+    sold_date: Optional[str] = Field(None, description="Selling date in YYYY-MM-DD format")
 
 # API Endpoints
 @app.get("/api/stocks")
@@ -151,7 +163,8 @@ def create_stock_transaction(transaction: StockTransaction, username: str = Depe
             quantity=transaction.quantity,
             username=username,
             tag=transaction.tag,
-            mode=transaction.mode
+            mode=transaction.mode,
+            buy_date=transaction.buy_date
         )
         return result
     except ValueError as e:
@@ -227,9 +240,22 @@ def get_history(symbol: str, period: str = "1y", username: str = Depends(get_cur
 
 @app.put("/api/stocks/{symbol}")
 def update_stock_transaction(symbol: str, data: StockUpdateData, username: str = Depends(get_current_user)):
-    """Directly update price, quantity, and metadata of a stock."""
+    """Directly update price, quantity, metadata, and buying date of a stock."""
     try:
-        result = update_stock(symbol, data.price, data.quantity, data.company_name, data.stock_code, data.exchange, username, data.tag, data.row_color, data.doc_id)
+        result = update_stock(
+            symbol, 
+            data.price, 
+            data.quantity, 
+            data.company_name, 
+            data.stock_code, 
+            data.exchange, 
+            username, 
+            data.tag, 
+            data.row_color, 
+            data.doc_id,
+            buy_date=data.buy_date,
+            update_row_color=("row_color" in data.model_fields_set)
+        )
         return result
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -238,9 +264,19 @@ def update_stock_transaction(symbol: str, data: StockUpdateData, username: str =
 
 @app.put("/api/stocks/{symbol}/details")
 def update_stock_details_endpoint(symbol: str, data: StockDetailsUpdateData, username: str = Depends(get_current_user)):
-    """Update only the details (name, code, exchange, tag, row color) of a stock."""
+    """Update only the details (name, code, exchange, tag, row color, buy date) of a stock."""
     try:
-        result = update_stock_details(symbol, data.company_name, data.stock_code, data.exchange, username, data.tag, data.row_color, data.doc_id)
+        result = update_stock_details(
+            symbol, 
+            data.company_name, 
+            data.stock_code, 
+            data.exchange, 
+            username, 
+            data.tag, 
+            data.row_color, 
+            data.doc_id,
+            buy_date=data.buy_date
+        )
         return result
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -275,6 +311,27 @@ def get_sold_stocks_history(username: str = Depends(get_current_user)):
         return get_sold_stocks_list(username)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to fetch sold stocks history: {e}")
+
+@app.put("/api/stocks/history/sold/{item_id}")
+def update_sold_stock_record(item_id: str, data: SoldStockUpdateData, username: str = Depends(get_current_user)):
+    """Update buying price, selling price, quantity, and holding days/dates on a sold stock record."""
+    try:
+        return update_sold_stock(
+            item_id=item_id,
+            username=username,
+            buying_price=data.buying_price,
+            selling_price=data.selling_price,
+            quantity=data.quantity,
+            days_held=data.days_held,
+            buy_date=data.buy_date,
+            sold_date=data.sold_date
+        )
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal server error: {e}")
 
 @app.delete("/api/stocks/history/sold/{item_id}")
 def delete_sold_stock_record(item_id: str, username: str = Depends(get_current_user)):

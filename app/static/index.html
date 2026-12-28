@@ -24,7 +24,7 @@
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
         <!-- Chart.js CDN -->
         <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-        <link rel="stylesheet" href="style.css?v=20">
+        <link rel="stylesheet" href="style.css?v=23">
         <link rel="stylesheet" href="auth.css?v=2">
         <style id="modal-styles">
             .modal-overlay {
@@ -386,6 +386,10 @@
                                         <option value="NSE">NSE</option>
                                         <option value="BSE">BSE</option>
                                     </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="stock-buy-date">Buying Date <span class="required">*</span></label>
+                                    <input type="date" id="stock-buy-date" required>
                                 </div>
                                 <div class="form-group" style="grid-column: 1 / -1;">
                                     <label for="stock-tag">Tag <span class="optional"
@@ -1010,11 +1014,11 @@
                                     <span class="filter-group-label"><i class="fa-solid fa-clock"></i> Quick Filter:</span>
                                     <div class="sold-preset-pills" id="sold-preset-pills">
                                         <button class="sold-preset-btn active" data-filter="all">Show All</button>
-                                        <button class="sold-preset-btn" data-filter="stcg">&lt; 365 Days (STCG - 20%)</button>
-                                        <button class="sold-preset-btn" data-filter="ltcg">&ge; 365 Days (LTCG - 12%)</button>
+                                        <button class="sold-preset-btn" data-filter="stcg" id="sold-preset-stcg">&lt; 365 Days (STCG - 20%)</button>
+                                        <button class="sold-preset-btn" data-filter="ltcg" id="sold-preset-ltcg">&ge; 365 Days (LTCG - 12%)</button>
                                         <button class="sold-preset-btn" data-filter="under30">&lt; 30 Days</button>
                                         <button class="sold-preset-btn" data-filter="m1-6">30 – 180 Days</button>
-                                        <button class="sold-preset-btn" data-filter="m6-12">181 – 364 Days</button>
+                                        <button class="sold-preset-btn" data-filter="m6-12" id="sold-preset-m6-12">181 – 364 Days</button>
                                     </div>
                                 </div>
 
@@ -1067,7 +1071,7 @@
                                             <th class="text-center">Tax Type</th>
                                             <th class="text-right sortable" data-sold-sort="gross_gain">Gross Gain <i class="fa-solid fa-sort"></i></th>
                                             <th class="text-right sortable highlight-th" data-sold-sort="real_gain">Real Gain (Net after Tax) <i class="fa-solid fa-sort"></i></th>
-                                            <th class="text-center" style="width: 100px;">Actions</th>
+                                            <th class="text-center" style="width: 128px;">Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody id="sold-table-body">
@@ -1117,6 +1121,10 @@
                             <option value="BSE">BSE (.BO)</option>
                         </select>
                     </div>
+                    <div class="form-group">
+                        <label for="edit-buy-date">Buying Date <span class="required">*</span></label>
+                        <input type="date" id="edit-buy-date" required>
+                    </div>
                     <div class="form-group" style="grid-column: 1 / -1;">
                         <label for="edit-stock-tag">Tag <span class="optional"
                                 style="color: var(--text-muted); font-size: 0.8em;">(Optional)</span></label>
@@ -1134,6 +1142,85 @@
                         style="grid-column: 1 / -1; display: flex; gap: 10px; justify-content: flex-end; margin-top: 15px;">
                         <button type="button" class="btn btn-tertiary" id="btn-cancel-edit-modal">Cancel</button>
                         <button type="submit" class="btn btn-primary" id="btn-save-edit-modal">Save Changes</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Edit Sold Stock Modal -->
+        <div id="edit-sold-stock-modal" class="modal-overlay hidden">
+            <div class="modal-card" style="max-width: 540px;">
+                <div class="modal-header">
+                    <h3><i class="fa-solid fa-pen-to-square" style="color: var(--primary-hover); margin-right: 0.5rem;"></i>Edit Sold Stock Record</h3>
+                    <button type="button" class="btn-close-modal" id="btn-close-edit-sold-modal"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <form id="edit-sold-stock-form" class="form-grid">
+                    <input type="hidden" id="edit-sold-id">
+
+                    <div class="form-group" style="grid-column: 1 / -1; margin-bottom: 0.25rem;">
+                        <div class="sold-edit-stock-banner">
+                            <strong id="edit-sold-company-label">Stock Name</strong>
+                            <span id="edit-sold-code-badge" class="stock-code-pill">SYMBOL</span>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="edit-sold-buy-price">Buy Price (₹) <span class="required">*</span></label>
+                        <input type="number" id="edit-sold-buy-price" step="any" min="0.0001" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-sold-sell-price">Sell Price (₹) <span class="required">*</span></label>
+                        <input type="number" id="edit-sold-sell-price" step="any" min="0.0001" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="edit-sold-qty">Quantity <span class="required">*</span></label>
+                        <input type="number" id="edit-sold-qty" step="any" min="0.0001" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-sold-holding-days">Holding Days <span class="required">*</span></label>
+                        <div class="input-with-label">
+                            <input type="number" id="edit-sold-holding-days" step="1" min="0" required>
+                            <span class="input-unit">days</span>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="edit-sold-buy-date">Buy Date <span class="required">*</span></label>
+                        <input type="date" id="edit-sold-buy-date" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-sold-sold-date">Sold Date <span class="required">*</span></label>
+                        <input type="date" id="edit-sold-sold-date" required>
+                    </div>
+
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <div class="sold-edit-preview" id="edit-sold-preview">
+                            <div class="sold-preview-item">
+                                <span class="sold-preview-label">Gross Gain</span>
+                                <span class="sold-preview-value" id="preview-sold-gross">₹0.00</span>
+                            </div>
+                            <div class="sold-preview-item">
+                                <span class="sold-preview-label">Tax Type</span>
+                                <span class="sold-preview-value" id="preview-sold-tax-type">STCG</span>
+                            </div>
+                            <div class="sold-preview-item">
+                                <span class="sold-preview-label">Est. Tax</span>
+                                <span class="sold-preview-value" id="preview-sold-tax">₹0.00</span>
+                            </div>
+                            <div class="sold-preview-item">
+                                <span class="sold-preview-label">Real Gain (Net)</span>
+                                <span class="sold-preview-value" id="preview-sold-real">₹0.00</span>
+                            </div>
+                        </div>
+                        <small id="edit-sold-date-note" style="display: block; margin-top: 0.45rem; color: var(--text-muted); font-size: 0.78rem;">
+                            Changing Holding Days automatically updates Buy Date relative to Sold Date.
+                        </small>
+                    </div>
+
+                    <div class="form-actions" style="grid-column: 1 / -1; display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px;">
+                        <button type="button" class="btn btn-tertiary" id="btn-cancel-edit-sold-modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary" id="btn-save-edit-sold-modal">Save Changes</button>
                     </div>
                 </form>
             </div>
@@ -1193,7 +1280,7 @@
 
         <!-- App JavaScript -->
         <script src="auth.js?v=19"></script>
-        <script src="app.js?v=27"></script>
+        <script src="app.js?v=30"></script>
 </body>
 
 </html>

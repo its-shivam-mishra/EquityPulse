@@ -421,6 +421,7 @@ def get_all_stocks_with_metrics(username: str) -> list:
         row_color_raw = row.get("Row Color", None)
         row_color = str(row_color_raw).strip() if row_color_raw and str(row_color_raw).strip() not in ("", "nan", "None") else None
         doc_id = str(row.get("id", "")).strip() if "id" in row.index else ""
+        buy_date = str(row.get("Buy Date", "")).strip()
         
         # Build symbol for yfinance
         suffix = ".NS" if exchange == "NSE" else ".BO" if exchange == "BSE" else ""
@@ -435,7 +436,6 @@ def get_all_stocks_with_metrics(username: str) -> list:
             ist = pytz.timezone('Asia/Kolkata')
             today_str = datetime.now(ist).strftime('%Y-%m-%d')
             
-            buy_date = str(row.get("Buy Date", ""))
             ts = row.get("_ts")
             
             is_bought_today = False
@@ -521,7 +521,7 @@ def get_all_stocks_with_metrics(username: str) -> list:
             
     return results
 
-def add_stock(company_name: str, stock_code: str, exchange: str, price: float, quantity: float, username: str, tag: str = None, mode: str = "add") -> dict:
+def add_stock(company_name: str, stock_code: str, exchange: str, price: float, quantity: float, username: str, tag: str = None, mode: str = "add", buy_date: str = None) -> dict:
     """
     Add a stock transaction directly to Cosmos DB for a user.
     
@@ -545,6 +545,9 @@ def add_stock(company_name: str, stock_code: str, exchange: str, price: float, q
     ist = pytz.timezone('Asia/Kolkata')
     today_str = datetime.now(ist).strftime('%Y-%m-%d')
     
+    # Resolve buying date: use provided buy_date if valid, else default to today
+    resolved_buy_date = str(buy_date).strip() if buy_date and str(buy_date).strip() not in ("nan", "None", "", "NaT") else today_str
+    
     if mode == "update":
         # Legacy merge behavior: find existing stock and merge quantity/price
         existing_lots = cosmos_service.get_stocks_by_symbol(symbol, exchange_upper, username)
@@ -564,7 +567,10 @@ def add_stock(company_name: str, stock_code: str, exchange: str, price: float, q
             if tag is not None:
                 existing["Tag"] = tag.strip()
                 
-            if "Buy Date" not in existing:
+            # Update Buy Date if provided, or retain/set default
+            if buy_date and str(buy_date).strip() not in ("nan", "None", "", "NaT"):
+                existing["Buy Date"] = str(buy_date).strip()
+            elif "Buy Date" not in existing or not existing["Buy Date"]:
                 existing["Buy Date"] = today_str
                 
             cosmos_service.upsert_stock(existing, username)
@@ -578,7 +584,7 @@ def add_stock(company_name: str, stock_code: str, exchange: str, price: float, q
                 "Buying Price": price,
                 "Quantity": quantity,
                 "Tag": tag.strip() if tag else None,
-                "Buy Date": today_str,
+                "Buy Date": resolved_buy_date,
                 "id": f"{username}_{symbol}"
             }
             cosmos_service.upsert_stock(new_item, username)
@@ -593,7 +599,7 @@ def add_stock(company_name: str, stock_code: str, exchange: str, price: float, q
             "Buying Price": price,
             "Quantity": quantity,
             "Tag": tag.strip() if tag else None,
-            "Buy Date": today_str,
+            "Buy Date": resolved_buy_date,
             "id": f"{username}_{symbol}_lot_{lot_id}"
         }
         cosmos_service.upsert_stock(new_item, username)
@@ -601,8 +607,8 @@ def add_stock(company_name: str, stock_code: str, exchange: str, price: float, q
         
     return {"stock_code": stock_code_upper, "action": action, "symbol": symbol}
 
-def update_stock(symbol: str, price: float, quantity: float, new_company_name: str = None, new_stock_code: str = None, new_exchange: str = None, username: str = None, tag: str = None, row_color: str = None, doc_id: str = None) -> dict:
-    """Directly update price, quantity, and optionally company name, stock code, and exchange in Cosmos DB for a user.
+def update_stock(symbol: str, price: float, quantity: float, new_company_name: str = None, new_stock_code: str = None, new_exchange: str = None, username: str = None, tag: str = None, row_color: str = None, doc_id: str = None, buy_date: str = None, update_row_color: bool = False) -> dict:
+    """Directly update price, quantity, and optionally company name, stock code, exchange, and buying date in Cosmos DB for a user.
     
     If doc_id is provided, use it to look up the specific lot/document.
     Otherwise fall back to legacy symbol-based lookup.
@@ -618,6 +624,10 @@ def update_stock(symbol: str, price: float, quantity: float, new_company_name: s
     if not existing:
         # Fallback: try legacy lookup
         existing = cosmos_service.get_stock(formatted_symbol, exchange, username)
+    if not existing:
+        lots = cosmos_service.get_stocks_by_symbol(formatted_symbol, exchange, username)
+        if lots:
+            existing = lots[0]
             
     if not existing:
         raise KeyError(f"Stock '{formatted_symbol}' not found in portfolio.")
@@ -631,11 +641,16 @@ def update_stock(symbol: str, price: float, quantity: float, new_company_name: s
     if tag is not None:
         existing["Tag"] = tag.strip()
 
-    # Persist row highlight color (empty/None clears it)
-    if row_color is not None and row_color.strip():
-        existing["Row Color"] = row_color.strip()
-    else:
-        existing["Row Color"] = None
+    # Persist row highlight color only when explicitly provided (empty/None clears it)
+    if update_row_color or (row_color is not None and row_color.strip()):
+        if row_color is not None and row_color.strip():
+            existing["Row Color"] = row_color.strip()
+        else:
+            existing["Row Color"] = None
+
+    # Persist buying date if provided
+    if buy_date is not None and str(buy_date).strip() not in ("nan", "None", "", "NaT"):
+        existing["Buy Date"] = str(buy_date).strip()
         
     if new_stock_code or new_exchange:
         old_exchange = existing["Exchange"]
@@ -839,11 +854,8 @@ def delete_stock(symbol: str, username: str, doc_id: str = None, selling_price: 
             **metrics
         }
 
-        # Save to SoldStocks historical container
-        try:
-            cosmos_service.save_sold_stock(sold_record, username)
-        except Exception as e:
-            print(f"Error archiving to SoldStocks container: {e}")
+        # Save to SoldStocks historical container before removing active record
+        cosmos_service.save_sold_stock(sold_record, username)
 
     # 2. Delete from active stocks container
     success = False
@@ -897,6 +909,88 @@ def get_sold_stocks_list(username: str) -> list:
     results.sort(key=lambda x: (x.get("sold_ts", 0), x.get("sold_date", "")), reverse=True)
     return results
 
+def update_sold_stock(
+    item_id: str,
+    username: str,
+    buying_price: float,
+    selling_price: float,
+    quantity: float,
+    days_held: int = None,
+    buy_date: str = None,
+    sold_date: str = None
+) -> dict:
+    """Update buying price, selling price, quantity, and holding days/dates on a sold stock record.
+
+    Keeps buy_date, sold_date, days_held, holding_period_formatted, tax metrics,
+    gross_gain, and real_gain mathematically consistent.
+    """
+    from app.cosmos_service import cosmos_service
+    from app.tax_config import get_tax_config
+    from datetime import datetime, timedelta
+    import pytz
+
+    existing = cosmos_service.get_sold_stock_by_id(item_id, username)
+    if not existing:
+        raise KeyError(f"Sold stock record '{item_id}' not found.")
+
+    if buying_price <= 0:
+        raise ValueError("Buying price must be greater than 0.")
+    if selling_price <= 0:
+        raise ValueError("Selling price must be greater than 0.")
+    if quantity <= 0:
+        raise ValueError("Quantity must be greater than 0.")
+    if days_held is not None and days_held < 0:
+        raise ValueError("Holding days cannot be negative.")
+
+    ist = pytz.timezone('Asia/Kolkata')
+    today_date = datetime.now(ist).date()
+
+    def _parse_iso_date(val, fallback):
+        if val is None:
+            return fallback
+        cleaned = str(val).split("T")[0].split(" ")[0].strip()
+        if not cleaned or cleaned.lower() in ("nan", "none", "nat"):
+            return fallback
+        try:
+            return datetime.strptime(cleaned, "%Y-%m-%d").date()
+        except ValueError:
+            raise ValueError(f"Invalid date format '{val}'. Expected YYYY-MM-DD.")
+
+    current_sold = _parse_iso_date(existing.get("sold_date"), today_date)
+    current_buy = _parse_iso_date(existing.get("buy_date"), current_sold)
+
+    resolved_sold_date = _parse_iso_date(sold_date, current_sold)
+
+    if days_held is not None:
+        resolved_buy_date = resolved_sold_date - timedelta(days=int(days_held))
+    else:
+        resolved_buy_date = _parse_iso_date(buy_date, current_buy)
+        if resolved_buy_date > resolved_sold_date:
+            raise ValueError("Buy date cannot be after sold date.")
+
+    resolved_buy_str = resolved_buy_date.strftime("%Y-%m-%d")
+    resolved_sold_str = resolved_sold_date.strftime("%Y-%m-%d")
+
+    tax_cfg = get_tax_config()
+    metrics = calculate_holding_metrics(
+        buy_date_str=resolved_buy_str,
+        sold_date_str=resolved_sold_str,
+        buying_price=float(buying_price),
+        selling_price=float(selling_price),
+        quantity=float(quantity),
+        tax_cfg=tax_cfg
+    )
+
+    existing["buying_price"] = round(float(buying_price), 4)
+    existing["selling_price"] = round(float(selling_price), 4)
+    existing["quantity"] = float(quantity)
+    existing["buy_date"] = resolved_buy_str
+    existing["sold_date"] = resolved_sold_str
+    existing.update(metrics)
+
+    cosmos_service.save_sold_stock(existing, username)
+    return existing
+
 def delete_sold_stock_permanently(item_id: str, username: str) -> dict:
     """Permanently delete a sold stock record from historical database."""
     from app.cosmos_service import cosmos_service
@@ -915,9 +1009,12 @@ def restore_sold_stock(item_id: str, username: str) -> dict:
         raise KeyError(f"Sold stock record '{item_id}' not found.")
 
     # Reconstruct active stock document
-    symbol = item.get("symbol", "")
-    exchange = item.get("exchange", "NSE")
-    stock_code = item.get("stock_code", "")
+    exchange = (item.get("exchange") or "NSE").strip().upper()
+    stock_code = (item.get("stock_code") or "").strip().upper()
+    symbol = (item.get("symbol") or "").strip().upper()
+    if not symbol and stock_code:
+        suffix = ".NS" if exchange == "NSE" else ".BO" if exchange == "BSE" else ""
+        symbol = f"{stock_code}{suffix}"
     lot_id = uuid.uuid4().hex[:8]
 
     active_item = {
@@ -1275,13 +1372,38 @@ def validate_portfolio_file(file_path: Path, username: str) -> dict:
     """
     up_df = _parse_excel_to_dataframe(file_path)   # raises ValueError on failure
 
-    # Fetch live DB portfolio and build an O(1) lookup by stock code
+    # Fetch live DB portfolio and aggregate across lots by stock code
     db_df = read_stocks(username)
-    db_lookup: dict[str, any] = {
-        str(r["Stock Code"]).strip().upper(): r
-        for _, r in db_df.iterrows()
-    }
+    db_lookup: dict[str, dict] = {}
+    for _, r in db_df.iterrows():
+        c = str(r["Stock Code"]).strip().upper()
+        if not c or c.lower() == "nan":
+            continue
+        lot_price = float(r["Buying Price"])
+        lot_qty = float(r["Quantity"])
+        if c not in db_lookup:
+            db_lookup[c] = {
+                "Company Name": str(r.get("Company Name", c)).strip(),
+                "Exchange": str(r["Exchange"]).strip().upper(),
+                "Quantity": lot_qty,
+                "_weighted_sum": lot_price * lot_qty,
+                "_price_sum": lot_price,
+                "_lot_count": 1,
+                "Buying Price": lot_price,
+            }
+        else:
+            agg = db_lookup[c]
+            agg["Quantity"] += lot_qty
+            agg["_weighted_sum"] += lot_price * lot_qty
+            agg["_price_sum"] += lot_price
+            agg["_lot_count"] += 1
+            agg["Buying Price"] = (
+                agg["_weighted_sum"] / agg["Quantity"]
+                if agg["Quantity"] > 0
+                else agg["_price_sum"] / agg["_lot_count"]
+            )
 
+    PRICE_TOLERANCE = 0.02  # ±2% buying price tolerance
 
     rows: list[dict] = []
     seen_codes: set[str] = set()
@@ -1325,6 +1447,12 @@ def validate_portfolio_file(file_path: Path, username: str) -> dict:
             entry["exchange_db"] = db_exch
 
             mismatches: list[str] = []
+            if file_price is not None:
+                if db_price > 0:
+                    if abs(file_price - db_price) / db_price > PRICE_TOLERANCE:
+                        mismatches.append("price")
+                elif abs(file_price - db_price) > 0.01:
+                    mismatches.append("price")
             if file_qty is not None and file_qty != db_qty:
                 mismatches.append("qty")
 
@@ -1399,7 +1527,18 @@ def merge_uploaded_file(file_path: Path, username: str) -> dict:
             if price is None or qty is None or price <= 0 or qty <= 0:
                 raise ValueError("Price and quantity must be positive numbers.")
 
-            res = add_stock(c_name, c_code, c_exch, float(price), float(qty), username)
+            buy_date_val = None
+            if "Buy Date" in row.index and pd.notna(row["Buy Date"]):
+                try:
+                    raw_bd = row["Buy Date"]
+                    if hasattr(raw_bd, "strftime"):
+                        buy_date_val = raw_bd.strftime('%Y-%m-%d')
+                    else:
+                        buy_date_val = str(raw_bd).split("T")[0].split(" ")[0].strip()
+                except Exception:
+                    buy_date_val = None
+
+            res = add_stock(c_name, c_code, c_exch, float(price), float(qty), username, buy_date=buy_date_val)
             if res["action"] == "merged":
                 merged_count += 1
             else:
@@ -1488,7 +1627,7 @@ def send_portfolio_email(pdf_bytes: bytes) -> dict:
     except Exception as e:
         raise RuntimeError(f"Failed to send email via Azure: {e}")
 
-def update_stock_details(symbol: str, new_company_name: str, new_stock_code: str, new_exchange: str, username: str, tag: str = None, row_color: str = None, doc_id: str = None) -> dict:
+def update_stock_details(symbol: str, new_company_name: str, new_stock_code: str, new_exchange: str, username: str, tag: str = None, row_color: str = None, doc_id: str = None, buy_date: str = None) -> dict:
     """Update only the metadata of a stock in Cosmos DB for a user.
     
     If doc_id is provided, use it to look up the specific lot/document.
@@ -1504,6 +1643,10 @@ def update_stock_details(symbol: str, new_company_name: str, new_stock_code: str
     
     if not existing:
         existing = cosmos_service.get_stock(formatted_symbol, exchange, username)
+    if not existing:
+        lots = cosmos_service.get_stocks_by_symbol(formatted_symbol, exchange, username)
+        if lots:
+            existing = lots[0]
     
     if not existing:
         raise KeyError(f"Stock '{formatted_symbol}' not found in portfolio.")
@@ -1519,6 +1662,10 @@ def update_stock_details(symbol: str, new_company_name: str, new_stock_code: str
         existing["Row Color"] = row_color.strip()
     else:
         existing["Row Color"] = None
+
+    # Persist buying date if provided
+    if buy_date is not None and str(buy_date).strip() not in ("nan", "None", "", "NaT"):
+        existing["Buy Date"] = str(buy_date).strip()
         
     if new_stock_code or new_exchange:
         old_exchange = existing["Exchange"]

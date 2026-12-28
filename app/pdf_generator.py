@@ -172,9 +172,13 @@ def generate_portfolio_pdf(stocks_data: list) -> bytes:
         if today_return_val is not None and not math.isnan(today_return_val):
             tr_color = "#15803d" if today_return_val >= 0 else "#b91c1c"
             tr_prefix = "+" if today_return_val >= 0 else "-"
-            tr_pct_sign = "+" if today_change_pct >= 0 else ""
             abs_tr = abs(today_return_val)
-            today_return_str = f"<font color='{tr_color}'><b>{tr_prefix}Rs. {abs_tr:,.2f}</b><br/>({tr_pct_sign}{today_change_pct:.2f}%)</font>"
+            if today_change_pct is not None and not math.isnan(today_change_pct):
+                tr_pct_sign = "+" if today_change_pct >= 0 else ""
+                pct_line = f"<br/>({tr_pct_sign}{today_change_pct:.2f}%)"
+            else:
+                pct_line = ""
+            today_return_str = f"<font color='{tr_color}'><b>{tr_prefix}Rs. {abs_tr:,.2f}</b>{pct_line}</font>"
         else:
             today_return_str = "—"
 

@@ -639,7 +639,7 @@ function renderStocksTable(stocks) {
             <td>
                 <div class="ticker-cell">
                     <div class="symbol-title-row">
-                        <div class="editable-cell symbol-editable" data-field="symbol" data-symbol="${stock.symbol}" data-doc-id="${stock.doc_id || ''}" data-stock-code="${stock.stock_code}" data-exchange="${stock.exchange}" data-company-name="${stock.company_name || stock.stock_code}" data-tag="${stock.tag || ''}" data-row-color="${stock.row_color || ''}" title="Click to edit details">
+                        <div class="editable-cell symbol-editable" data-field="symbol" data-symbol="${stock.symbol}" data-doc-id="${stock.doc_id || ''}" data-stock-code="${stock.stock_code}" data-exchange="${stock.exchange}" data-company-name="${stock.company_name || stock.stock_code}" data-tag="${stock.tag || ''}" data-row-color="${stock.row_color || ''}" data-buy-date="${stock.buy_date || ''}" title="Click to edit details">
                             <span class="symbol-text editable-display">${displayTitle}</span>
                             <i class="fa-solid fa-pen-to-square edit-pencil"></i>
                         </div>
@@ -655,7 +655,7 @@ function renderStocksTable(stocks) {
                             </a>
                         </div>
                     </div>
-                    <span class="exchange-text">${stock.exchange === "BSE" ? "BSE India" : stock.exchange === "NSE" ? "NSE India" : stock.exchange}</span>
+                    <span class="exchange-text">${stock.exchange === "BSE" ? "BSE India" : stock.exchange === "NSE" ? "NSE India" : stock.exchange}${stock.buy_date ? ` &bull; Bought: ${stock.buy_date}` : ''}</span>
                 </div>
             </td>
             <td class="text-right font-bold editable-cell" data-field="quantity" data-symbol="${stock.symbol}" data-value="${qty}" title="Click to edit quantity">
@@ -754,6 +754,7 @@ function openEditStockModal(cell) {
     const companyName = cell.dataset.companyName;
     const tag = cell.dataset.tag;
     const rowColor = cell.dataset.rowColor || '';
+    const buyDate = cell.dataset.buyDate || '';
 
     // Fill Modal Form
     document.getElementById("edit-original-symbol").value = symbol;
@@ -762,6 +763,11 @@ function openEditStockModal(cell) {
     document.getElementById("edit-stock-code").value = stockCode || "";
     document.getElementById("edit-stock-tag").value = tag || "";
     document.getElementById("edit-row-color").value = rowColor;
+
+    const editBuyDateInput = document.getElementById("edit-buy-date");
+    if (editBuyDateInput) {
+        editBuyDateInput.value = buyDate || new Date().toISOString().split("T")[0];
+    }
 
     // Reflect swatch selection
     applySwatchSelection(rowColor);
@@ -817,6 +823,7 @@ document.getElementById("edit-stock-form")?.addEventListener("submit", async (e)
     const currentPrice = parseFloat(priceCell.dataset.value);
     const newTag = document.getElementById("edit-stock-tag").value.trim();
     const newRowColor = document.getElementById("edit-row-color").value.trim();
+    const newBuyDate = document.getElementById("edit-buy-date")?.value?.trim() || "";
 
     const requestBody = {
         price: currentPrice,
@@ -826,7 +833,8 @@ document.getElementById("edit-stock-form")?.addEventListener("submit", async (e)
         exchange: newExchange,
         tag: newTag || null,
         row_color: newRowColor || null,
-        doc_id: document.getElementById("edit-doc-id").value || null
+        doc_id: document.getElementById("edit-doc-id").value || null,
+        buy_date: newBuyDate || null
     };
 
     const saveBtn = document.getElementById("btn-save-edit-modal");
@@ -865,7 +873,7 @@ document.getElementById("edit-stock-form")?.addEventListener("submit", async (e)
             }
         }
 
-        // Patch in-memory cache so sort/filter re-renders keep the color
+        // Patch in-memory cache so sort/filter re-renders keep the color and buy date
         if (_currentStocksData) {
             // Match by doc_id for lot-specific stocks; fall back to symbol for legacy single-lot stocks
             const cached = docIdForUpdate
@@ -875,10 +883,14 @@ document.getElementById("edit-stock-form")?.addEventListener("submit", async (e)
                 cached.row_color = newRowColor || null;
                 cached.company_name = newCompanyName || cached.company_name;
                 cached.tag = newTag || null;
+                if (newBuyDate) cached.buy_date = newBuyDate;
             }
-            // Also update the data-row-color attribute on the symbol cell of the specific row
+            // Also update the data attributes on the symbol cell of the specific row
             const symbolCell = updatedRow ? updatedRow.querySelector(`.editable-cell[data-field='symbol']`) : null;
-            if (symbolCell) symbolCell.dataset.rowColor = newRowColor || '';
+            if (symbolCell) {
+                symbolCell.dataset.rowColor = newRowColor || '';
+                if (newBuyDate) symbolCell.dataset.buyDate = newBuyDate;
+            }
         }
 
         fetchAndRenderStocks(); // full refresh in background (updates prices etc.)
@@ -1494,8 +1506,8 @@ async function deleteStockHolding(symbol, docId) {
         const params = new URLSearchParams();
         if (docId) params.append("doc_id", docId);
 
-        // Capture current market price and gain/loss at time of deletion
-        const stock = _currentStocksData ? _currentStocksData.find(s => (docId && s.doc_id === docId) || s.symbol === symbol) : null;
+        // Capture current market price and gain/loss at time of deletion (match exact lot when docId is present)
+        const stock = _currentStocksData ? _currentStocksData.find(s => docId ? s.doc_id === docId : s.symbol === symbol) : null;
         if (stock) {
             if (stock.current_price != null && !isNaN(stock.current_price)) {
                 params.append("selling_price", stock.current_price);
@@ -1650,7 +1662,10 @@ async function commitInlineEdit(cell, symbol) {
         company_name: symbolCell.dataset.companyName,
         stock_code: symbolCell.dataset.stockCode,
         exchange: symbolCell.dataset.exchange,
-        doc_id: symbolCell.dataset.docId || null
+        tag: symbolCell.dataset.tag || null,
+        row_color: symbolCell.dataset.rowColor || null,
+        doc_id: symbolCell.dataset.docId || null,
+        buy_date: symbolCell.dataset.buyDate || null
     };
 
     // Show saving state
@@ -1708,6 +1723,19 @@ function initForms() {
     const form = document.getElementById("stock-form");
     if (!form) return;
 
+    const buyDateInput = document.getElementById("stock-buy-date");
+    if (buyDateInput && !buyDateInput.value) {
+        buyDateInput.value = new Date().toISOString().split("T")[0];
+    }
+
+    form.addEventListener("reset", () => {
+        setTimeout(() => {
+            if (buyDateInput) {
+                buyDateInput.value = new Date().toISOString().split("T")[0];
+            }
+        }, 10);
+    });
+
     // ── Mode toggle logic ───────────────────────────────────────────────────
     const modeToggle = document.getElementById("stock-mode-toggle");
     const hintText = document.getElementById("stock-form-hint");
@@ -1736,6 +1764,7 @@ function initForms() {
         const companyName = document.getElementById("stock-company-name").value.trim();
         const stockCode = document.getElementById("stock-code").value.trim().toUpperCase();
         const exchange = document.getElementById("stock-exchange").value;
+        const buyDate = document.getElementById("stock-buy-date")?.value?.trim() || "";
         const price = parseFloat(document.getElementById("stock-price").value);
         const qty = parseFloat(document.getElementById("stock-qty").value);
         const tag = document.getElementById("stock-tag").value.trim();
@@ -1755,7 +1784,7 @@ function initForms() {
                 headers: {
                     "Content-Type": "application/json"
                 },
-                body: JSON.stringify({ company_name: companyName, stock_code: stockCode, exchange: exchange, price, quantity: qty, tag: tag || null, mode })
+                body: JSON.stringify({ company_name: companyName, stock_code: stockCode, exchange: exchange, price, quantity: qty, tag: tag || null, mode, buy_date: buyDate || null })
             });
 
             if (!response.ok) {
@@ -1771,6 +1800,9 @@ function initForms() {
             showToast(`Stock ${result.stock_code} successfully ${actionText}!`, "success");
 
             form.reset();
+            if (buyDateInput) {
+                buyDateInput.value = new Date().toISOString().split("T")[0];
+            }
             // Reset mode toggle back to Add
             if (modeToggle) {
                 modeToggle.querySelectorAll(".mode-option").forEach(l => l.classList.remove("active"));
@@ -2642,8 +2674,20 @@ async function handleValidateUploads(files) {
 
         // Re-evaluate status against DB values
         if (row.price_db != null) {
+            const PRICE_TOL = 0.02; // ±2% tolerance
             const mismatches = [];
 
+            if (row.price_file != null) {
+                const dbPrice = Number(row.price_db);
+                const filePrice = Number(row.price_file);
+                if (dbPrice > 0) {
+                    if (Math.abs(filePrice - dbPrice) / dbPrice > PRICE_TOL) {
+                        mismatches.push('price');
+                    }
+                } else if (Math.abs(filePrice - dbPrice) > 0.01) {
+                    mismatches.push('price');
+                }
+            }
             if (row.qty_db != null && Math.abs(row.qty_file - row.qty_db) > QTY_TOL) {
                 mismatches.push('qty');
             }
@@ -2790,6 +2834,7 @@ function renderValidateTable(data, filter) {
             ? `<span class="validate-diff">${val}</span>`
             : val;
 
+        const priceMismatch = r.mismatches && r.mismatches.includes('price');
         const qtyMismatch   = r.mismatches && r.mismatches.includes('qty');
 
         const fmt  = v => (v != null ? `₹${Number(v).toFixed(2)}` : '—');
@@ -2817,8 +2862,8 @@ function renderValidateTable(data, filter) {
                 <td><strong>${r.stock_code}</strong></td>
                 <td>${r.company_name || '—'}</td>
                 <td class="text-center">${statusBadge}</td>
-                <td class="text-right">${fmt(r.price_file)}</td>
-                <td class="text-right">${fmt(r.price_db)}</td>
+                <td class="text-right ${priceMismatch ? 'vr-mismatch-cell' : ''}">${h(fmt(r.price_file), priceMismatch)}</td>
+                <td class="text-right ${priceMismatch ? 'vr-mismatch-cell' : ''}">${h(fmt(r.price_db), priceMismatch)}</td>
                 <td class="text-right ${qtyMismatch ? 'vr-mismatch-cell' : ''}">${h(fmtQ(r.qty_file), qtyMismatch)}</td>
                 <td class="text-right ${qtyMismatch ? 'vr-mismatch-cell' : ''}">${h(fmtQ(r.qty_db), qtyMismatch)}</td>
                 <td class="text-center">${r.exchange_file || r.exchange_db || '—'}</td>
@@ -2841,6 +2886,41 @@ let _soldSearchQuery = '';
 let _soldSortColumn = 'sold_ts';
 let _soldSortDirection = 'desc';
 let _currentTaxConfig = { stcg_rate: 0.20, ltcg_rate: 0.12, threshold_days: 365 };
+let _activeSoldEditEl = null;
+
+function formatTaxPct(rate) {
+    const val = Number((rate * 100).toFixed(2));
+    return Number.isInteger(val) ? String(val) : String(val);
+}
+
+function updateSoldTaxLabels() {
+    const stcgPct = formatTaxPct(_currentTaxConfig.stcg_rate ?? 0.20);
+    const ltcgPct = formatTaxPct(_currentTaxConfig.ltcg_rate ?? 0.12);
+    const threshold = Number(_currentTaxConfig.threshold_days || 365);
+
+    const pill = document.getElementById("tax-rates-summary-pill");
+    if (pill) {
+        pill.textContent = `STCG ${stcgPct}% | LTCG ${ltcgPct}%`;
+    }
+
+    const stcgBtn = document.getElementById("sold-preset-stcg");
+    if (stcgBtn) {
+        stcgBtn.textContent = `< ${threshold} Days (STCG - ${stcgPct}%)`;
+    }
+    const ltcgBtn = document.getElementById("sold-preset-ltcg");
+    if (ltcgBtn) {
+        ltcgBtn.textContent = `≥ ${threshold} Days (LTCG - ${ltcgPct}%)`;
+    }
+    const m612Btn = document.getElementById("sold-preset-m6-12");
+    if (m612Btn) {
+        if (threshold > 181) {
+            m612Btn.textContent = `181 – ${threshold - 1} Days`;
+            m612Btn.style.display = "";
+        } else {
+            m612Btn.style.display = "none";
+        }
+    }
+}
 
 function initSoldStocks() {
     // 1. Quick preset buttons
@@ -2968,6 +3048,7 @@ function initSoldStocks() {
                 }
 
                 _currentTaxConfig = await response.json();
+                updateSoldTaxLabels();
                 closeTaxModal();
                 showToast("Tax configuration updated successfully!", "success");
                 fetchAndRenderSoldStocks();
@@ -2976,6 +3057,9 @@ function initSoldStocks() {
             }
         });
     }
+
+    // 5b. Edit Sold Stock Modal Wiring
+    initEditSoldStockModal();
 
     // 6. Table Sorting
     const sortHeaders = document.querySelectorAll("[data-sold-sort]");
@@ -3015,10 +3099,7 @@ async function fetchAndRenderSoldStocks() {
 
         if (taxRes.ok) {
             _currentTaxConfig = await taxRes.json();
-            const pill = document.getElementById("tax-rates-summary-pill");
-            if (pill) {
-                pill.textContent = `STCG ${(_currentTaxConfig.stcg_rate * 100).toFixed(0)}% | LTCG ${(_currentTaxConfig.ltcg_rate * 100).toFixed(0)}%`;
-            }
+            updateSoldTaxLabels();
         }
 
         if (stocksRes.ok) {
@@ -3070,16 +3151,21 @@ function applySoldFilterAndRender() {
     }
 
     // 3. Sorting
+    const numericSoldCols = new Set(['sold_ts', 'quantity', 'days_held', 'gross_gain', 'real_gain']);
     filtered.sort((a, b) => {
-        let valA = a[_soldSortColumn];
-        let valB = b[_soldSortColumn];
-        if (valA == null) valA = 0;
-        if (valB == null) valB = 0;
-
-        if (typeof valA === 'string') {
-            return _soldSortDirection === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+        if (numericSoldCols.has(_soldSortColumn)) {
+            const numA = Number(a[_soldSortColumn] ?? 0);
+            const numB = Number(b[_soldSortColumn] ?? 0);
+            return _soldSortDirection === 'asc' ? numA - numB : numB - numA;
         }
-        return _soldSortDirection === 'asc' ? valA - valB : valB - valA;
+        const strA = String(a[_soldSortColumn] ?? '');
+        const strB = String(b[_soldSortColumn] ?? '');
+        const cmp = strA.localeCompare(strB);
+        if (cmp !== 0) {
+            return _soldSortDirection === 'asc' ? cmp : -cmp;
+        }
+        // Tie-break by sold_ts (newest first)
+        return Number(b.sold_ts ?? 0) - Number(a.sold_ts ?? 0);
     });
 
     // 4. Update Summary KPI Cards
@@ -3152,6 +3238,7 @@ function renderSoldTable(items) {
     const emptyMsg = document.getElementById("sold-empty-message");
 
     if (!tbody) return;
+    _activeSoldEditEl = null;
     tbody.innerHTML = "";
 
     if (items.length === 0) {
@@ -3171,13 +3258,16 @@ function renderSoldTable(items) {
     const fmtInr = (n) => "₹" + Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     const formatDateStr = (dateStr) => {
-        if (!dateStr || dateStr.toLowerCase() in ["nan", "none", "", "nat"]) return "—";
+        if (!dateStr || ["nan", "none", "", "nat"].includes(String(dateStr).toLowerCase().trim())) return "—";
         try {
             const clean = String(dateStr).split("T")[0];
             const [y, m, d] = clean.split("-");
             if (y && m && d) {
                 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-                return `${parseInt(d, 10)} ${months[parseInt(m, 10) - 1]} ${y}`;
+                const mIdx = parseInt(m, 10) - 1;
+                if (mIdx >= 0 && mIdx < 12) {
+                    return `${parseInt(d, 10)} ${months[mIdx]} ${y}`;
+                }
             }
             return clean;
         } catch {
@@ -3185,24 +3275,37 @@ function renderSoldTable(items) {
         }
     };
 
+    const thresholdDays = Number(_currentTaxConfig.threshold_days || 365);
+
     items.forEach((stock, idx) => {
         const tr = document.createElement("tr");
+        tr.setAttribute("data-sold-id", stock.id);
 
-        const grossPositive = (stock.gross_gain || 0) >= 0;
-        const realPositive = (stock.real_gain || 0) >= 0;
+        const grossGainVal = Number(stock.gross_gain || 0);
+        const grossGainPct = Number(stock.gross_gain_pct || 0);
+        const realGainVal = Number(stock.real_gain || 0);
+        const taxDeductedVal = Number(stock.tax_deducted || 0);
+        const buyPriceVal = Number(stock.buying_price || 0);
+        const sellPriceVal = Number(stock.selling_price || 0);
+        const qtyVal = Number(stock.quantity || 0);
+        const daysHeldVal = Number(stock.days_held || 0);
+
+        const grossPositive = grossGainVal >= 0;
+        const realPositive = realGainVal >= 0;
 
         const grossClass = grossPositive ? "positive" : "negative";
         const realClass = realPositive ? "positive" : "negative";
 
-        const grossPrefix = (stock.gross_gain || 0) < 0 ? "-" : "+";
-        const realPrefix = (stock.real_gain || 0) < 0 ? "-" : "+";
+        const grossPrefix = grossGainVal < 0 ? "-" : "+";
+        const realPrefix = realGainVal < 0 ? "-" : "+";
 
-        const taxRatePct = (stock.tax_rate != null ? stock.tax_rate * 100 : (stock.tax_type === 'LTCG' ? 12 : 20)).toFixed(0);
-        const isStcg = (stock.tax_type || '').toUpperCase() === 'STCG' || (stock.days_held < (_currentTaxConfig.threshold_days || 365));
+        const effectiveTaxRate = stock.tax_rate != null ? Number(stock.tax_rate) : (stock.tax_type === 'LTCG' ? (_currentTaxConfig.ltcg_rate ?? 0.12) : (_currentTaxConfig.stcg_rate ?? 0.20));
+        const taxRatePct = formatTaxPct(effectiveTaxRate);
+        const isStcg = (stock.tax_type || '').toUpperCase() === 'STCG' || daysHeldVal < thresholdDays;
 
         const taxBadge = isStcg
-            ? `<span class="tax-badge tax-badge-stcg" title="Short-Term Capital Gain (< 365 days): ${taxRatePct}% tax deduction on gain"><i class="fa-solid fa-hourglass-half"></i> STCG (${taxRatePct}%)</span>`
-            : `<span class="tax-badge tax-badge-ltcg" title="Long-Term Capital Gain (≥ 365 days): ${taxRatePct}% tax deduction on gain"><i class="fa-solid fa-calendar-check"></i> LTCG (${taxRatePct}%)</span>`;
+            ? `<span class="tax-badge tax-badge-stcg" title="Short-Term Capital Gain (&lt; ${thresholdDays} days): ${taxRatePct}% tax deduction on gain"><i class="fa-solid fa-hourglass-half"></i> STCG (${taxRatePct}%)</span>`
+            : `<span class="tax-badge tax-badge-ltcg" title="Long-Term Capital Gain (≥ ${thresholdDays} days): ${taxRatePct}% tax deduction on gain"><i class="fa-solid fa-calendar-check"></i> LTCG (${taxRatePct}%)</span>`;
 
         const buyDateDisplay = formatDateStr(stock.buy_date);
         const soldDateDisplay = formatDateStr(stock.sold_date);
@@ -3225,30 +3328,51 @@ function renderSoldTable(items) {
                 <div class="date-range-sub"><i class="fa-solid fa-cart-shopping" style="font-size: 0.7rem;"></i> Bought: ${buyDateDisplay}</div>
             </td>
             <td class="text-right">
-                <div style="font-weight: 600;">Qty: ${stock.quantity}</div>
-                <div class="prices-qty-sub">Buy: ₹${(stock.buying_price || 0).toFixed(2)} &bull; Sell: ₹${(stock.selling_price || 0).toFixed(2)}</div>
+                <div style="font-weight: 600;">
+                    <span class="sold-inline-editable" data-id="${stock.id}" data-field="quantity" data-value="${qtyVal}" title="Click to edit quantity">
+                        <span>Qty: ${qtyVal}</span>
+                        <i class="fa-solid fa-pen-to-square edit-pencil"></i>
+                    </span>
+                </div>
+                <div class="prices-qty-sub sold-price-group">
+                    <span class="sold-inline-editable" data-id="${stock.id}" data-field="buying_price" data-value="${buyPriceVal}" title="Click to edit buy price">
+                        <span>Buy: ₹${buyPriceVal.toFixed(2)}</span>
+                        <i class="fa-solid fa-pen-to-square edit-pencil"></i>
+                    </span>
+                    <span>&bull;</span>
+                    <span class="sold-inline-editable" data-id="${stock.id}" data-field="selling_price" data-value="${sellPriceVal}" title="Click to edit sell price">
+                        <span>Sell: ₹${sellPriceVal.toFixed(2)}</span>
+                        <i class="fa-solid fa-pen-to-square edit-pencil"></i>
+                    </span>
+                </div>
             </td>
             <td class="text-center">
                 <div class="holding-period-cell">
                     <span class="holding-period-text">${stock.holding_period_formatted || '(0 Years, 0 Months, 0 Days)'}</span>
-                    <span class="badge-days"><i class="fa-solid fa-clock"></i> ${stock.days_held || 0} days</span>
+                    <span class="badge-days sold-inline-editable" data-id="${stock.id}" data-field="days_held" data-value="${daysHeldVal}" title="Click to edit holding days">
+                        <i class="fa-solid fa-clock"></i> ${daysHeldVal} ${daysHeldVal === 1 ? 'day' : 'days'}
+                        <i class="fa-solid fa-pen-to-square edit-pencil"></i>
+                    </span>
                 </div>
             </td>
             <td class="text-center">
                 ${taxBadge}
             </td>
             <td class="text-right ${grossClass}">
-                <div style="font-weight: 700;">${grossPrefix}${fmtInr(stock.gross_gain || 0)}</div>
-                <div style="font-size: 0.78rem; margin-top: 0.15rem;">${stock.gross_gain_pct >= 0 ? '+' : ''}${(stock.gross_gain_pct || 0).toFixed(2)}%</div>
+                <div style="font-weight: 700;">${grossPrefix}${fmtInr(grossGainVal)}</div>
+                <div style="font-size: 0.78rem; margin-top: 0.15rem;">${grossGainPct >= 0 ? '+' : ''}${grossGainPct.toFixed(2)}%</div>
             </td>
             <td class="text-right ${realClass}" style="background: rgba(16, 185, 129, 0.04);">
                 <div class="real-gain-cell">
-                    <div style="font-weight: 700; font-size: 1.02rem;">${realPrefix}${fmtInr(stock.real_gain || 0)}</div>
-                    <div class="tax-deducted-sub">${stock.tax_deducted > 0 ? 'Tax: -₹' + (stock.tax_deducted || 0).toFixed(2) : 'No tax deduction'}</div>
+                    <div style="font-weight: 700; font-size: 1.02rem;">${realPrefix}${fmtInr(realGainVal)}</div>
+                    <div class="tax-deducted-sub">${taxDeductedVal > 0 ? 'Tax: -' + fmtInr(taxDeductedVal) : 'No tax deduction'}</div>
                 </div>
             </td>
             <td class="text-center">
                 <div class="sold-actions-cell">
+                    <button class="btn-icon-action btn-edit-sold" data-id="${stock.id}" title="Edit buy/sell price, qty & holding days">
+                        <i class="fa-solid fa-pen-to-square"></i>
+                    </button>
                     <button class="btn-icon-action btn-restore" data-id="${stock.id}" data-symbol="${stock.symbol}" title="Restore stock back to active portfolio">
                         <i class="fa-solid fa-arrow-rotate-left"></i>
                     </button>
@@ -3259,7 +3383,24 @@ function renderSoldTable(items) {
             </td>
         `;
 
+        // Wire inline editing for buy price, sell price, qty, and holding days
+        tr.querySelectorAll(".sold-inline-editable").forEach(el => {
+            el.addEventListener("click", (e) => {
+                if (e.target.closest(".inline-edit-btn") || e.target.closest(".inline-edit-input")) return;
+                e.stopPropagation();
+                activateSoldInlineEdit(el);
+            });
+        });
+
         // Wire action buttons
+        const btnEdit = tr.querySelector(".btn-edit-sold");
+        if (btnEdit) {
+            btnEdit.addEventListener("click", (e) => {
+                e.stopPropagation();
+                openEditSoldStockModal(btnEdit.getAttribute("data-id"));
+            });
+        }
+
         const btnRestore = tr.querySelector(".btn-restore");
         if (btnRestore) {
             btnRestore.addEventListener("click", async (e) => {
@@ -3286,6 +3427,337 @@ function renderSoldTable(items) {
 
         tbody.appendChild(tr);
     });
+}
+
+function activateSoldInlineEdit(el) {
+    if (el.classList.contains("editing")) return;
+
+    if (_activeSoldEditEl && _activeSoldEditEl !== el) {
+        cancelSoldInlineEdit(_activeSoldEditEl);
+    }
+
+    const itemId = el.getAttribute("data-id");
+    const field = el.getAttribute("data-field"); // buying_price | selling_price | quantity | days_held
+    const originalVal = Number(el.getAttribute("data-value") || 0);
+    const isDays = field === "days_held";
+    const originalHtml = el.innerHTML;
+    el.dataset.originalHtml = originalHtml;
+
+    const input = document.createElement("input");
+    input.type = "number";
+    input.className = "inline-edit-input";
+    input.value = isDays ? String(Math.round(originalVal)) : String(originalVal);
+    input.step = isDays ? "1" : "any";
+    input.min = isDays ? "0" : "0.0001";
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "inline-edit-btn save";
+    saveBtn.innerHTML = '<i class="fa-solid fa-check"></i>';
+    saveBtn.title = "Save";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "inline-edit-btn cancel";
+    cancelBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+    cancelBtn.title = "Cancel";
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "inline-edit-wrapper";
+    wrapper.appendChild(input);
+    wrapper.appendChild(saveBtn);
+    wrapper.appendChild(cancelBtn);
+
+    el.innerHTML = "";
+    el.appendChild(wrapper);
+    el.classList.add("editing");
+    _activeSoldEditEl = el;
+
+    input.focus();
+    input.select();
+
+    const commit = async () => {
+        const raw = input.value.trim();
+        const parsed = isDays ? parseInt(raw, 10) : parseFloat(raw);
+        const invalid = raw === "" || isNaN(parsed) || (isDays ? (parsed < 0 || !Number.isInteger(Number(raw))) : parsed <= 0);
+        if (invalid) {
+            input.classList.add("input-error");
+            setTimeout(() => input.classList.remove("input-error"), 400);
+            showToast(isDays ? "Holding days must be a non-negative whole number" : "Value must be greater than 0", "warning");
+            return;
+        }
+
+        if (parsed === originalVal) {
+            cancelSoldInlineEdit(el);
+            return;
+        }
+
+        const record = _soldStocksData.find(s => s.id === itemId);
+        if (!record) {
+            cancelSoldInlineEdit(el);
+            return;
+        }
+
+        const payload = {
+            buying_price: Number(record.buying_price),
+            selling_price: Number(record.selling_price),
+            quantity: Number(record.quantity),
+            sold_date: record.sold_date || null,
+            buy_date: record.buy_date || null,
+        };
+        if (isDays) {
+            payload.days_held = parsed;
+        } else {
+            payload[field] = parsed;
+        }
+
+        saveBtn.disabled = true;
+        cancelBtn.disabled = true;
+        input.disabled = true;
+
+        try {
+            const updated = await saveSoldStockUpdate(itemId, payload);
+            if (updated) {
+                _activeSoldEditEl = null;
+            }
+        } catch (err) {
+            saveBtn.disabled = false;
+            cancelBtn.disabled = false;
+            input.disabled = false;
+            input.focus();
+        }
+    };
+
+    saveBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        commit();
+    });
+    cancelBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cancelSoldInlineEdit(el);
+    });
+    input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+        } else if (e.key === "Escape") {
+            e.preventDefault();
+            cancelSoldInlineEdit(el);
+        }
+    });
+}
+
+function cancelSoldInlineEdit(el) {
+    if (!el) return;
+    if (el.dataset.originalHtml !== undefined) {
+        el.innerHTML = el.dataset.originalHtml;
+    }
+    el.classList.remove("editing");
+    if (_activeSoldEditEl === el) {
+        _activeSoldEditEl = null;
+    }
+}
+
+function _addDaysIso(isoDateStr, deltaDays) {
+    const clean = String(isoDateStr || "").split("T")[0];
+    const [y, m, d] = clean.split("-").map(Number);
+    if (!y || !m || !d) return null;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    dt.setUTCDate(dt.getUTCDate() + deltaDays);
+    return dt.toISOString().split("T")[0];
+}
+
+function _diffDaysIso(startIso, endIso) {
+    const s = String(startIso || "").split("T")[0].split("-").map(Number);
+    const e = String(endIso || "").split("T")[0].split("-").map(Number);
+    if (s.length !== 3 || e.length !== 3 || s.some(isNaN) || e.some(isNaN)) return null;
+    const ds = Date.UTC(s[0], s[1] - 1, s[2]);
+    const de = Date.UTC(e[0], e[1] - 1, e[2]);
+    return Math.round((de - ds) / 86400000);
+}
+
+function updateEditSoldModalPreview() {
+    const buyPrice = parseFloat(document.getElementById("edit-sold-buy-price")?.value) || 0;
+    const sellPrice = parseFloat(document.getElementById("edit-sold-sell-price")?.value) || 0;
+    const qty = parseFloat(document.getElementById("edit-sold-qty")?.value) || 0;
+    const daysVal = parseInt(document.getElementById("edit-sold-holding-days")?.value, 10);
+    const daysHeld = isNaN(daysVal) ? 0 : Math.max(0, daysVal);
+
+    const threshold = Number(_currentTaxConfig.threshold_days || 365);
+    const isStcg = daysHeld < threshold;
+    const rate = isStcg ? Number(_currentTaxConfig.stcg_rate ?? 0.20) : Number(_currentTaxConfig.ltcg_rate ?? 0.12);
+    const grossGain = (sellPrice - buyPrice) * qty;
+    const taxDeducted = grossGain > 0 ? grossGain * rate : 0;
+    const realGain = grossGain - taxDeducted;
+
+    const fmtInr = (n) => "₹" + Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    const grossEl = document.getElementById("preview-sold-gross");
+    const typeEl = document.getElementById("preview-sold-tax-type");
+    const taxEl = document.getElementById("preview-sold-tax");
+    const realEl = document.getElementById("preview-sold-real");
+
+    if (grossEl) {
+        grossEl.textContent = (grossGain < 0 ? "-" : "+") + fmtInr(grossGain);
+        grossEl.style.color = grossGain >= 0 ? "var(--success)" : "var(--danger)";
+    }
+    if (typeEl) {
+        typeEl.textContent = `${isStcg ? "STCG" : "LTCG"} (${formatTaxPct(rate)}%)`;
+        typeEl.style.color = isStcg ? "var(--warning)" : "var(--success)";
+    }
+    if (taxEl) {
+        taxEl.textContent = taxDeducted > 0 ? "-" + fmtInr(taxDeducted) : "₹0.00";
+        taxEl.style.color = taxDeducted > 0 ? "var(--danger)" : "var(--text-muted)";
+    }
+    if (realEl) {
+        realEl.textContent = (realGain < 0 ? "-" : "+") + fmtInr(realGain);
+        realEl.style.color = realGain >= 0 ? "var(--success)" : "var(--danger)";
+    }
+}
+
+function openEditSoldStockModal(itemId) {
+    const record = _soldStocksData.find(s => s.id === itemId);
+    if (!record) return;
+
+    const modal = document.getElementById("edit-sold-stock-modal");
+    if (!modal) return;
+
+    document.getElementById("edit-sold-id").value = record.id;
+    document.getElementById("edit-sold-company-label").textContent = record.company_name || record.stock_code;
+    document.getElementById("edit-sold-code-badge").textContent = `${record.stock_code || ''} (${record.exchange || 'NSE'})`;
+    document.getElementById("edit-sold-buy-price").value = Number(record.buying_price || 0);
+    document.getElementById("edit-sold-sell-price").value = Number(record.selling_price || 0);
+    document.getElementById("edit-sold-qty").value = Number(record.quantity || 0);
+    document.getElementById("edit-sold-holding-days").value = Number(record.days_held || 0);
+    document.getElementById("edit-sold-buy-date").value = String(record.buy_date || "").split("T")[0];
+    document.getElementById("edit-sold-sold-date").value = String(record.sold_date || "").split("T")[0];
+
+    updateEditSoldModalPreview();
+    modal.classList.remove("hidden");
+}
+
+function closeEditSoldStockModal() {
+    const modal = document.getElementById("edit-sold-stock-modal");
+    if (modal) modal.classList.add("hidden");
+}
+
+function initEditSoldStockModal() {
+    const modal = document.getElementById("edit-sold-stock-modal");
+    const form = document.getElementById("edit-sold-stock-form");
+    const btnClose = document.getElementById("btn-close-edit-sold-modal");
+    const btnCancel = document.getElementById("btn-cancel-edit-sold-modal");
+
+    if (!modal || !form) return;
+
+    if (btnClose) btnClose.addEventListener("click", closeEditSoldStockModal);
+    if (btnCancel) btnCancel.addEventListener("click", closeEditSoldStockModal);
+
+    const buyPriceInput = document.getElementById("edit-sold-buy-price");
+    const sellPriceInput = document.getElementById("edit-sold-sell-price");
+    const qtyInput = document.getElementById("edit-sold-qty");
+    const daysInput = document.getElementById("edit-sold-holding-days");
+    const buyDateInput = document.getElementById("edit-sold-buy-date");
+    const soldDateInput = document.getElementById("edit-sold-sold-date");
+
+    // Price / Qty updates live preview
+    [buyPriceInput, sellPriceInput, qtyInput].forEach(el => {
+        el?.addEventListener("input", updateEditSoldModalPreview);
+    });
+
+    // Holding days changes -> recalculate buy date from sold date
+    daysInput?.addEventListener("input", () => {
+        const d = parseInt(daysInput.value, 10);
+        const soldVal = soldDateInput?.value;
+        if (!isNaN(d) && d >= 0 && soldVal) {
+            const newBuy = _addDaysIso(soldVal, -d);
+            if (newBuy && buyDateInput) buyDateInput.value = newBuy;
+        }
+        updateEditSoldModalPreview();
+    });
+
+    // Buy date or Sold date changes -> recalculate holding days
+    const syncDaysFromDates = () => {
+        const diff = _diffDaysIso(buyDateInput?.value, soldDateInput?.value);
+        if (diff !== null && daysInput) {
+            daysInput.value = diff >= 0 ? String(diff) : "0";
+        }
+        updateEditSoldModalPreview();
+    };
+    buyDateInput?.addEventListener("change", syncDaysFromDates);
+    soldDateInput?.addEventListener("change", syncDaysFromDates);
+
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const itemId = document.getElementById("edit-sold-id").value;
+        const buyingPrice = parseFloat(buyPriceInput.value);
+        const sellingPrice = parseFloat(sellPriceInput.value);
+        const quantity = parseFloat(qtyInput.value);
+        const daysHeld = parseInt(daysInput.value, 10);
+        const buyDate = buyDateInput.value;
+        const soldDate = soldDateInput.value;
+
+        if (isNaN(buyingPrice) || buyingPrice <= 0 || isNaN(sellingPrice) || sellingPrice <= 0 || isNaN(quantity) || quantity <= 0) {
+            showToast("Buy price, sell price, and quantity must be greater than 0", "warning");
+            return;
+        }
+        if (isNaN(daysHeld) || daysHeld < 0) {
+            showToast("Holding days must be 0 or greater", "warning");
+            return;
+        }
+        if (buyDate && soldDate && buyDate > soldDate) {
+            showToast("Buy date cannot be after sold date", "warning");
+            return;
+        }
+
+        const saveBtn = document.getElementById("btn-save-edit-sold-modal");
+        const origText = saveBtn.textContent;
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+
+        try {
+            const updated = await saveSoldStockUpdate(itemId, {
+                buying_price: buyingPrice,
+                selling_price: sellingPrice,
+                quantity: quantity,
+                days_held: daysHeld,
+                buy_date: buyDate || null,
+                sold_date: soldDate || null
+            });
+            if (updated) {
+                closeEditSoldStockModal();
+            }
+        } finally {
+            saveBtn.disabled = false;
+            saveBtn.textContent = origText;
+        }
+    });
+}
+
+async function saveSoldStockUpdate(itemId, payload) {
+    try {
+        const response = await fetch(`/api/stocks/history/sold/${encodeURIComponent(itemId)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        if (!response.ok) {
+            const err = await response.json();
+            throw new Error(err.detail || "Failed to update sold stock record");
+        }
+        const updated = await response.json();
+        const idx = _soldStocksData.findIndex(s => s.id === itemId);
+        if (idx !== -1) {
+            _soldStocksData[idx] = updated;
+        } else {
+            _soldStocksData.push(updated);
+        }
+        applySoldFilterAndRender();
+        showToast(`Updated ${updated.symbol || updated.stock_code} sold record`, "success");
+        return updated;
+    } catch (err) {
+        showToast("Error updating sold record: " + err.message, "error");
+        throw err;
+    }
 }
 
 async function handleRestoreSoldStock(itemId, symbol) {
